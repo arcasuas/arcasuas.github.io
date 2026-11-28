@@ -9,8 +9,8 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/arcas-sans.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="assets/hero-flight.webp" as="image" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=20261128b">
-  <script src="app.js?v=20261128a" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261128c">
+  <script src="app.js?v=20261128c" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -27,6 +27,11 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="m12 3 10 18H2ZM12 9v5m0 3v1"/></symbol>
     <symbol id="i-linkedin" viewBox="0 0 24 24"><path d="M5 9v11M5 4v1M10 20V9m0 5c0-6 9-6 9 0v6"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M4.6 9.2A8 8 0 0 1 18.8 7.5"/><path d="M19.4 14.8A8 8 0 0 1 5.2 16.5"/><path d="m19.2 3.6.1 4.4-4.3-.4M4.8 20.4l-.1-4.4 4.3.4"/><circle cx="12" cy="12" r="1.6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7M6.5 9.5V20h11V9.5M10 20v-5h4v5"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h4m4 0h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 3v5h5"/></symbol>
     <symbol id="i-mark" viewBox="0 0 44 44"><path d="M22 3 42 38H31L22 22l-9 16H2L22 3Z" fill="currentColor" stroke="none"/><path d="m22 29 5 9H17l5-9Z" fill="currentColor" stroke="none"/></symbol>
   </svg>
 
@@ -83,26 +88,106 @@
     <section class="demo-section section-pad" id="demo" aria-labelledby="demo-title">
       <div class="wrap">
         <div class="section-topline"><p class="eyebrow">02 / Clarity at a glance</p><span class="section-code"><span class="status-dot"></span> INTERACTIVE CONCEPT</span></div>
-        <div class="section-intro" style="align-items:start"><h2 id="demo-title"><span class="gold">Simplified.</span></h2><div><p>Polaris tracks every variable so the operator doesn’t have to. Minutes and kilometers remaining stay in view, with nothing extra to read or manage.</p><a href="#simulator" class="text-link demo-jump">Try a different condition <span>↓</span></a></div></div>
-        <div class="simulator" id="simulator">
-          <div class="simulator-titlebar"><div><svg class="small-mark" viewBox="0 0 44 44"><use href="#i-mark"/></svg><span>ARCAS / ENERGY OVERVIEW</span></div><span class="simulation-label">SIMULATED DATA</span></div>
-          <div class="simulator-main">
-            <div class="operator-display">
-              <div class="operator-status"><span><span class="status-dot"></span> <span id="flight-status">Energy available</span></span><span>AR-01</span></div>
-              <div class="readouts"><div class="battery-readout"><span class="readout-label">USABLE BATTERY</span><div class="big-number"><span id="battery-value">68</span><span class="number-unit">%</span></div></div><div class="range-readout"><span class="readout-label">PREDICTED REMAINING</span><div class="big-number"><span id="range-value">14.2</span><span class="number-unit">mi</span></div><span class="range-caption">before protected reserve</span></div></div>
-              <div class="battery-track" role="meter" aria-label="Physical battery charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="74" id="battery-meter"><div class="reserve-zone"></div><div class="energy-fill" id="energy-fill"></div><div class="reserve-marker"></div></div>
-              <div class="track-labels"><span><i></i>20% protected reserve</span><span><span id="raw-charge">74</span>% physical charge</span></div>
-              <div class="flight-alert" id="flight-alert" role="status" aria-live="polite" aria-atomic="true"><svg aria-hidden="true" class="icon" id="alert-icon"><use href="#i-check"/></svg><div><strong id="alert-title">Energy available for flight</strong><span id="alert-description">Your physical reserve is excluded from the usable estimate.</span></div><span class="alert-code" id="alert-code">NORMAL</span></div>
+        <div class="section-intro" style="align-items:start"><h2 id="demo-title"><span class="gold">Simplified.</span></h2><div><p>Polaris tracks every variable so the operator doesn’t have to. Minutes and kilometers remaining stay in view, with nothing extra to read or manage.</p></div></div>
+        <div class="ops" id="simulator">
+          <div class="ops-head"><span>Polaris / Operator view</span><span class="ops-head-tag">Simulated sortie</span></div>
+          <div class="ops-stage" id="ops-stage">
+            <div class="ops-mapwrap" id="ops-mapwrap">
+              <canvas class="ops-base" id="ops-base" aria-hidden="true"></canvas>
+              <svg class="ops-map" id="ops-map" role="img" aria-label="Simulated map of Hunter 1, its launch point, the task area, and the get-home boundary. Select a point on the map to check a new task.">
+                <path class="ops-bound" id="ops-bound"/>
+                <line class="ops-reach" id="ops-reach"/>
+                <circle class="ops-area" id="ops-area" r="10"/>
+                <text class="ops-area-label" id="ops-area-label">TASK AREA</text>
+                <line class="ops-homeline" id="ops-homeline"/>
+                <polyline class="ops-trail" id="ops-trail"/>
+                <g id="ops-taskg" class="ops-taskg" style="display:none">
+                  <path class="ops-task-path" id="ops-task-path"/>
+                  <g id="ops-task-mark"><circle r="9"/><path d="M0-15v8M0 7v8M-15 0h8M7 0h8"/></g>
+                  <text class="ops-task-label" id="ops-task-label">NEW TASK</text>
+                </g>
+                <g id="ops-limit" class="ops-chip"><rect id="ops-limit-bg" height="20" rx="1"/><text id="ops-limit-text" y="14">LIMIT</text></g>
+                <g id="ops-home" class="ops-home"><rect x="-11" y="-11" width="22" height="22"/><text y="4">H</text><text class="ops-home-label" x="19" y="4">LAUNCH POINT</text></g>
+                <g id="ops-ac" class="ops-ac"><circle class="ops-ac-halo" r="17"/><path d="M0-12 9 10 0 5-9 10Z"/></g>
+                <text class="ops-ac-label" id="ops-ac-label">HUNTER 1</text>
+              </svg>
+              <div class="ops-card ops-flight">
+                <div class="ops-compass" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="18"/><path class="n" d="M20 5l5 15h-10z"/><path class="s" d="M20 35l5-15h-10z"/></svg></div>
+                <div class="ops-flight-text"><strong>Hunter 1</strong><span id="ops-status" role="status" aria-live="polite">Transit to task area</span></div>
+                <div class="ops-flight-ctrl"><span class="ops-clock" id="ops-clock">09:58</span><div class="ops-flight-btns"><button class="ops-btn" id="ops-pause" type="button" aria-pressed="false">Pause</button><select class="ops-btn ops-speed" id="ops-speed" aria-label="Simulation speed"><option value="1">1x</option><option value="4">4x</option><option value="10" selected>10x</option></select></div></div>
+              </div>
+              <div class="ops-hint" id="ops-hint">Select any point on the map to check a new task</div>
+              <div class="ops-scale" aria-hidden="true"><span id="ops-scale-bar"></span><em>1 km</em></div>
             </div>
-            <div class="route-visual" aria-hidden="true">
-              <div class="route-heading"><span>FLIGHT CONTEXT</span><span>+ N</span></div>
-              <svg viewBox="0 0 420 310" class="flight-map"><defs><pattern id="mapgrid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0v32" fill="none" stroke="#9b8c6d" stroke-opacity=".1"/></pattern></defs><rect width="420" height="310" fill="url(#mapgrid)"/><g class="map-contours" fill="none" stroke="#665b45" stroke-width=".7" opacity=".45"><path d="M-35 272c61-152 114-60 170-144S240-7 330 15s63 126 132 114M-26 283c61-140 115-59 170-140S240 7 323 26s65 122 132 119M-15 292c61-126 116-63 171-139S238 20 318 38s65 116 131 122M-4 302c62-117 118-67 172-139S239 32 311 49s65 112 131 126M7 314c62-110 120-69 173-138S237 44 305 61s69 109 130 129M21 325c60-98 120-72 172-140S234 56 300 73s73 106 129 132M35 337c60-91 121-75 171-141S232 69 293 84s77 103 130 137M48 348c60-82 120-76 172-140S231 81 287 95s81 101 130 141M63 360c60-76 119-78 171-141S232 96 281 107s83 98 130 144M78 369c60-67 120-82 170-140S232 109 276 119s86 96 129 147M92 380c60-58 118-83 171-140S231 122 270 131s90 93 128 150"/></g><circle cx="225" cy="151" r="85" fill="none" stroke="#d7af5b" stroke-opacity=".12"/><circle cx="225" cy="151" r="126" fill="none" stroke="#d7af5b" stroke-opacity=".09"/><path class="flight-route" id="flight-route" d="M92 230 168 182 189 105 298 87 329 162 260 215" fill="none" stroke="#d7af5b" stroke-width="2" stroke-dasharray="5 5"/><path class="return-route" d="M260 215 92 230" fill="none" stroke="#d7af5b" stroke-width="1.5" stroke-dasharray="3 6" opacity=".5"/><g fill="#141310" stroke="#d7af5b"><circle cx="168" cy="182" r="3"/><circle cx="189" cy="105" r="3"/><circle cx="298" cy="87" r="3"/><circle cx="329" cy="162" r="3"/></g><circle cx="92" cy="230" r="13" fill="#1d1913" stroke="#d7af5b"/><path d="m86 231 6-6 6 6v6H86Z" fill="none" stroke="#d7af5b"/><text x="75" y="262" fill="#dad3c4" font-size="10" font-family="monospace">HOME</text><circle cx="260" cy="215" r="23" fill="#d7af5b" fill-opacity=".06" stroke="#d7af5b" stroke-opacity=".2"/><path d="m260 203 9 21-9-5-9 5Z" fill="#d7af5b" transform="rotate(80 260 215)"/><text x="287" y="243" fill="#d7af5b" font-size="10" font-family="monospace">AR-01</text><path d="M17 24V14h10m366 0h10v10M17 286v10h10m366 0h10v-10" stroke="#bdb39e" fill="none"/></svg>
-              <div class="map-weather"><span><svg aria-hidden="true" class="icon"><use href="#i-wind"/></svg><span id="wind-value">7 mph</span></span><span><svg aria-hidden="true" class="icon"><use href="#i-weather"/></svg><span id="temperature-value">64°F</span></span><span id="condition-value">Nominal</span></div>
+            <div class="ops-tools" role="toolbar" aria-label="Operator actions">
+              <button class="ops-tool" type="button" data-act="task"><svg aria-hidden="true" class="icon"><use href="#i-target"/></svg><span>Task</span></button>
+              <button class="ops-tool" type="button" data-act="loiter"><svg aria-hidden="true" class="icon"><use href="#i-orbit"/></svg><span>Loiter</span></button>
+              <button class="ops-tool" type="button" data-act="return"><svg aria-hidden="true" class="icon"><use href="#i-home"/></svg><span>Return</span></button>
+              <button class="ops-tool" type="button" data-act="reserve" aria-expanded="false" aria-controls="ops-reserve"><svg aria-hidden="true" class="icon"><use href="#i-sliders"/></svg><span>Reserve</span></button>
+              <button class="ops-tool" type="button" data-act="restart"><svg aria-hidden="true" class="icon"><use href="#i-restart"/></svg><span>Restart</span></button>
+            </div>
+            <div class="ops-card ops-panel ops-task" id="ops-task" hidden>
+              <div class="ops-panel-head"><span class="ops-label">Task check</span><button class="ops-x" type="button" data-close aria-label="Close task check"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
+              <div class="ops-verdict" id="ops-verdict"><strong id="ops-verdict-word">GO</strong><p id="ops-verdict-text">Lands with 34%, above the 20% reserve.</p></div>
+              <dl class="ops-rows"><div><dt>To task</dt><dd id="ops-leg1">-</dd></div><div><dt>Hold at task</dt><dd id="ops-leg2">-</dd></div><div><dt>Return home</dt><dd id="ops-leg3">-</dd></div><div><dt>Battery at landing</dt><dd id="ops-land">-</dd></div></dl>
+              <div class="ops-panel-actions"><button class="ops-primary" type="button" id="ops-accept">Accept task</button><button class="ops-secondary" type="button" id="ops-dismiss">Dismiss</button></div>
+              <p class="ops-note">Advisory only. The operator keeps the decision.</p>
+            </div>
+            <div class="ops-card ops-panel" id="ops-pack" hidden>
+              <div class="ops-panel-head"><span class="ops-label">Pack details</span><button class="ops-x" type="button" data-close aria-label="Close pack details"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
+              <p class="ops-note ops-note-top">Every value is tagged by where it came from.</p>
+              <dl class="ops-rows ops-tagged">
+                <div><dt>Pack ID</dt><dd>ARC-PK-017</dd><span>Recorded</span></div>
+                <div><dt>Cycles used</dt><dd>110</dd><span>Recorded</span></div>
+                <div><dt>State of health</dt><dd>89%</dd><span>Estimated</span></div>
+                <div><dt>Measured capacity</dt><dd>4.45 Ah</dd><span>Measured</span></div>
+                <div><dt>Cell spread</dt><dd id="ops-cells">0.02 V</dd><span>Measured</span></div>
+                <div><dt>Pack temperature</dt><dd id="ops-ptemp">24 °C</dd><span>Measured</span></div>
+                <div><dt>PX4 time remaining</dt><dd id="ops-px4">-</dd><span>Baseline</span></div>
+                <div><dt>Polaris flight time left</dt><dd id="ops-pol">-</dd><span>Model</span></div>
+              </dl>
+            </div>
+            <div class="ops-card ops-panel" id="ops-reserve" hidden>
+              <div class="ops-panel-head"><span class="ops-label">Reserve</span><button class="ops-x" type="button" data-close aria-label="Close reserve setting"><svg aria-hidden="true" class="icon"><use href="#i-close"/></svg></button></div>
+              <label class="ops-res-value" for="ops-res-range"><span id="ops-res-out">20</span><small>%</small></label>
+              <input class="ops-range" type="range" id="ops-res-range" min="10" max="40" step="5" value="20">
+              <div class="ops-range-labels"><span>10%</span><span>40%</span></div>
+              <p class="ops-note">Set by the operator for each mission. Polaris plans only with the energy above this line.</p>
+            </div>
+            <div class="ops-card ops-energy" id="ops-energy">
+              <div class="ops-energy-top"><div><span class="ops-label" id="ops-big-label">Until turn-back</span><div class="ops-big"><span id="ops-big">-</span><span class="ops-unit" id="ops-big-unit">min</span></div></div><span class="ops-badge" id="ops-badge">OK</span></div>
+              <div class="ops-meter" id="ops-meter" role="meter" aria-label="Battery charge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="66"><div class="ops-meter-fill" id="ops-meter-fill"></div><div class="ops-meter-res" id="ops-meter-res"></div><div class="ops-meter-turn" id="ops-meter-turn"></div></div>
+              <div class="ops-meter-labels"><span>Reserve <b id="ops-res">20</b>%</span><span>Battery <b id="ops-soc">66</b>%</span><span>Turn back at <b id="ops-turn">-</b>%</span></div>
+              <dl class="ops-stats"><div><dt>Flight time left</dt><dd><span id="ops-left">-</span> min</dd></div><div><dt>Trip home</dt><dd><span id="ops-home-t">-</span> min</dd></div><div><dt>Get-home range</dt><dd><span id="ops-range">-</span> km</dd></div></dl>
+              <div class="ops-energy-foot"><span id="ops-power">-</span><button class="ops-link" type="button" data-act="pack" aria-expanded="false" aria-controls="ops-pack">Pack details</button></div>
+            </div>
+            <div class="ops-card ops-tele">
+              <div class="ops-tele-head"><strong>Hunter 1</strong><span>PX4 · MAVLink</span></div>
+              <span class="ops-grid-ref" id="ops-gridref">16T EK 05553 73585</span>
+              <dl class="ops-tele-grid"><div><dt>Altitude</dt><dd id="ops-alt">120 m</dd></div><div><dt>Groundspeed</dt><dd id="ops-gs">-</dd></div><div><dt>Heading</dt><dd id="ops-hdg">-</dd></div><div><dt>From home</dt><dd id="ops-dist">-</dd></div></dl>
+              <div class="ops-wx"><div class="ops-wx-head"><span>Weather</span><span id="ops-wx-age">Automatic</span></div>
+                <dl class="ops-tele-grid"><div><dt>Wind</dt><dd id="ops-wind">-</dd></div><div><dt>Air</dt><dd id="ops-air">-</dd></div><div><dt>Density altitude</dt><dd id="ops-da">-</dd></div><div><dt>Effect on trip home</dt><dd id="ops-impact">-</dd></div></dl>
+              </div>
             </div>
           </div>
-          <div class="scenario-controls"><div class="scenario-heading"><span class="eyebrow">CHANGE THE CONDITIONS</span><span>Same charge. A different picture.</span></div><div class="scenario-buttons" role="group" aria-label="Illustrative flight conditions"><button class="scenario-button active" data-scenario="nominal" aria-pressed="true">01 <span>Nominal</span></button><button class="scenario-button" data-scenario="headwind" aria-pressed="false">02 <span>Headwind</span></button><button class="scenario-button" data-scenario="cold" aria-pressed="false">03 <span>Cold weather</span></button><button class="scenario-button" data-scenario="low" aria-pressed="false">04 <span>Low battery</span></button></div><div class="charge-control"><label for="charge-slider">PHYSICAL BATTERY <output id="charge-output" for="charge-slider">74%</output></label><input id="charge-slider" type="range" min="0" max="100" step="1" value="74" aria-describedby="demo-disclaimer"><div class="slider-labels"><span>0%</span><span>← 20% reserve floor</span><span>100%</span></div></div></div>
         </div>
-        <p class="demo-disclaimer" id="demo-disclaimer"><span>+</span> Illustrative interface only. Range values and conditions are synthetic, not validated predictions or live telemetry.</p>
+        <p class="demo-disclaimer" id="demo-disclaimer">Simulated sortie. The map, weather, pack, and energy values are synthetic. They are not validated predictions or live telemetry.</p>
+        <div class="stack" aria-labelledby="stack-title">
+          <div class="stack-head"><div><p class="eyebrow">How Polaris connects</p><h3 id="stack-title">Built for PX4.<br><span class="gold">Shown in QGroundControl.</span></h3></div><p>Polaris works inside the autopilot and ground station that operators already use. It reads open MAVLink telemetry, adds no sensors to the airframe, and returns its estimate to the display the operator is already watching.</p></div>
+          <ol class="stack-flow" aria-label="Polaris data flow">
+            <li><span>Source</span><b>PX4 autopilot</b><em>Battery, position, wind estimate</em></li>
+            <li><span>Link</span><b>MAVLink</b><em>Open protocol, existing radio</em></li>
+            <li class="is-core"><span>Model</span><b>Polaris</b><em>Energy, weather, reserve</em></li>
+            <li><span>Display</span><b>QGroundControl</b><em>Energy panel and task check</em></li>
+            <li><span>Share</span><b>ATAK</b><em>Cursor on Target</em></li>
+          </ol>
+          <div class="stack-grid">
+            <article><span class="stack-num">01</span><h4>PX4</h4><p>Polaris reads the telemetry PX4 already publishes over MAVLink. BATTERY_STATUS supplies pack voltage, current, cell voltages, and temperature. Position, airspeed, the home point, the uploaded mission, and PX4’s onboard wind estimate supply the flight context. The model runs on the ground station or a companion computer and is designed to run onboard as a PX4 module, so the estimate holds through a lost link.</p></article>
+            <article><span class="stack-num">02</span><h4>QGroundControl</h4><p>Results return over the same MAVLink link and appear in QGroundControl as the energy panel, get-home range, and GO or NO-GO task check shown above. A retask is checked the moment it is placed on the map. The estimate can also be shared to ATAK as Cursor on Target, and every prediction is logged beside PX4’s stock battery estimate so accuracy is measured after each sortie.</p></article>
+            <article><span class="stack-num">03</span><h4>Weather, in the background</h4><p>Before launch, the ground station pulls the forecast for wind aloft, temperature, pressure, and humidity and uploads it with the pack’s history. In flight, Polaris blends that forecast with PX4’s live wind estimate and reprices the return leg about once per second. A headwind home raises the energy needed to recover, cold reduces what the pack can deliver, and thin air raises the power needed to stay aloft. The turn-back time, range, and task checks move on their own. The operator never enters a weather value.</p></article>
+          </div>
+          <p class="stack-status"><span class="status-dot"></span>Integration status. Polaris is being integrated with PX4 software in the loop and QGroundControl ahead of flight testing. The operator view above is a simulation.</p>
+        </div>
       </div>
     </section>
 
