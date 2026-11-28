@@ -8,8 +8,9 @@
   <title>Arcas UAS - Better Awareness, Better Missions</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/arcas-sans.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=20261126h">
-  <script src="app.js?v=20261127d" defer></script>
+  <link rel="preload" href="assets/hero-flight.webp" as="image" fetchpriority="high">
+  <link rel="stylesheet" href="styles.css?v=20261128a">
+  <script src="app.js?v=20261128a" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -43,7 +44,8 @@
 
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-shade"></div><canvas class="hero-sky" id="hero-sky" aria-hidden="true"></canvas><div class="hero-grid" aria-hidden="true"></div>
+      <img class="hero-image" src="assets/hero-flight.webp" width="1672" height="941" alt="Concept illustration of an electric survey aircraft above mountain ridges at dusk" fetchpriority="high">
+      <div class="hero-shade"></div><div class="hero-grid" aria-hidden="true"></div>
       <div class="hero-content wrap">
         <p class="eyebrow"><span class="status-dot"></span> Energy intelligence for unmanned systems</p>
         <h1 id="hero-title">BETTER AWARENESS<br><span>BETTER MISSIONS</span></h1>
