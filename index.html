@@ -172,22 +172,6 @@
           </div>
         </div>
         <p class="demo-disclaimer" id="demo-disclaimer">Simulated sortie. The map, weather, pack, and energy values are synthetic. They are not validated predictions or live telemetry.</p>
-        <div class="stack" aria-labelledby="stack-title">
-          <div class="stack-head"><div><p class="eyebrow">How Polaris connects</p><h3 id="stack-title">Built for PX4.<br><span class="gold">Shown in QGroundControl.</span></h3></div><p>Polaris works inside the autopilot and ground station that operators already use. It reads open MAVLink telemetry, adds no sensors to the airframe, and returns its estimate to the display the operator is already watching.</p></div>
-          <ol class="stack-flow" aria-label="Polaris data flow">
-            <li><span>Source</span><b>PX4 autopilot</b><em>Battery, position, wind estimate</em></li>
-            <li><span>Link</span><b>MAVLink</b><em>Open protocol, existing radio</em></li>
-            <li class="is-core"><span>Model</span><b>Polaris</b><em>Energy, weather, reserve</em></li>
-            <li><span>Display</span><b>QGroundControl</b><em>Energy panel and task check</em></li>
-            <li><span>Share</span><b>ATAK</b><em>Cursor on Target</em></li>
-          </ol>
-          <div class="stack-grid">
-            <article><span class="stack-num">01</span><h4>PX4</h4><p>Polaris reads the telemetry PX4 already publishes over MAVLink. BATTERY_STATUS supplies pack voltage, current, cell voltages, and temperature. Position, airspeed, the home point, the uploaded mission, and PX4’s onboard wind estimate supply the flight context. The model runs on the ground station or a companion computer and is designed to run onboard as a PX4 module, so the estimate holds through a lost link.</p></article>
-            <article><span class="stack-num">02</span><h4>QGroundControl</h4><p>Results return over the same MAVLink link and appear in QGroundControl as the energy panel, get-home range, and GO or NO-GO task check shown above. A retask is checked the moment it is placed on the map. The estimate can also be shared to ATAK as Cursor on Target, and every prediction is logged beside PX4’s stock battery estimate so accuracy is measured after each sortie.</p></article>
-            <article><span class="stack-num">03</span><h4>Weather, in the background</h4><p>Before launch, the ground station pulls the forecast for wind aloft, temperature, pressure, and humidity and uploads it with the pack’s history. In flight, Polaris blends that forecast with PX4’s live wind estimate and reprices the return leg about once per second. A headwind home raises the energy needed to recover, cold reduces what the pack can deliver, and thin air raises the power needed to stay aloft. The turn-back time, range, and task checks move on their own. The operator never enters a weather value.</p></article>
-          </div>
-          <p class="stack-status"><span class="status-dot"></span>Integration status. Polaris is being integrated with PX4 software in the loop and QGroundControl ahead of flight testing. The operator view above is a simulation.</p>
-        </div>
       </div>
     </section>
 
