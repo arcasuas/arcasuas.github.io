@@ -1,78 +1,397 @@
 (function () {
   'use strict';
 
-  // UI fixtures only. These are synthetic marketing examples, not an endurance model.
-  const conditions = Object.freeze({
-    nominal: { label: 'Nominal', wind: '7 mph', temperature: '64°F', rangeAt74: 14.2, initialCharge: 74 },
-    headwind: { label: 'Headwind', wind: '24 mph', temperature: '64°F', rangeAt74: 9.1, initialCharge: 74 },
-    cold: { label: 'Cold weather', wind: '7 mph', temperature: '23°F', rangeAt74: 10.5, initialCharge: 74 },
-    low: { label: 'Low energy', wind: '7 mph', temperature: '64°F', rangeAt74: 14.2, initialCharge: 32 }
-  });
-
-  function getDisplay(physicalCharge, conditionKey) {
-    const numeric = Number(physicalCharge);
-    const physical = Number.isFinite(numeric) ? Math.max(0, Math.min(100, numeric)) : 0;
-    const condition = conditions[conditionKey] || conditions.nominal;
-    const usableFraction = Math.max(0, physical - 20) / 80;
-    const usable = Math.round(usableFraction * 100);
-    // Deliberately simple interpolation between fictional UI fixture values.
-    const range = (Math.max(0, physical - 20) / 54 * condition.rangeAt74).toFixed(1);
-    const status = physical <= 20 ? 'reserve' : usableFraction <= 0.2 ? 'low' : 'normal';
-    return { physical, usable, range, status, condition, fill: Math.max(0, physical - 20) };
-  }
-
-  if (typeof module !== 'undefined' && module.exports) module.exports = { getDisplay, conditions };
   if (typeof document === 'undefined') return;
 
   const byId = (id) => document.getElementById(id);
-  const simulator = byId('simulator');
-  const slider = byId('charge-slider');
-  const scenarioButtons = [...document.querySelectorAll('[data-scenario]')];
-  let scenario = 'nominal';
 
-  function renderDisplay() {
-    const display = getDisplay(slider.value, scenario);
-    byId('battery-value').textContent = display.usable;
-    byId('range-value').textContent = display.range;
-    byId('raw-charge').textContent = display.physical;
-    byId('charge-output').textContent = display.physical + '%';
-    byId('energy-fill').style.width = display.fill + '%';
-    byId('battery-meter').setAttribute('aria-valuenow', String(display.physical));
-    byId('battery-meter').setAttribute('aria-valuetext', display.physical + '% physical charge; ' + display.usable + '% usable mission energy');
-    byId('wind-value').textContent = display.condition.wind;
-    byId('temperature-value').textContent = display.condition.temperature;
-    byId('condition-value').textContent = display.condition.label;
-    simulator.classList.toggle('is-low', display.status !== 'normal');
+  // Polaris operator view. A simulated sortie for illustration only. The map, weather, pack and
+  // energy figures are synthetic and are not output from the Arcas model.
+  (() => {
+    const root = byId('simulator');
+    if (!root || !byId('ops-stage')) return;
+    const mapWrap = byId('ops-mapwrap'), canvas = byId('ops-base'), svg = byId('ops-map');
+    const RAD = Math.PI / 180;
+    const AC = { cap: 66, va: 14, transitW: 150, loiterW: 138, nominalW: 132, orbit: 320, hold: 120 };
+    const HOME = { x: 0, y: 0 };
+    const AREA = { x: 2550, y: 930 };
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const dist = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+    const bearing = (a, b) => (Math.atan2(b.x - a.x, b.y - a.y) / RAD + 360) % 360;
+    const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+    const deg3 = (d) => String(Math.round(d) % 360).padStart(3, '0');
+    const pct = (v) => Math.round(v * 100);
+    const km = (m) => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(2) + ' km';
+    const mulberry = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
-    const notices = {
-      normal: { status: 'Energy available', title: 'Energy available for flight', description: 'Your physical reserve is excluded from the usable estimate.', code: 'NORMAL', icon: '#i-check' },
-      low: { status: 'Low mission energy', title: 'Return to base', description: 'Mission energy is low. The 20% physical reserve remains protected.', code: 'RETURN', icon: '#i-alert' },
-      reserve: { status: 'Reserve reached', title: 'No mission energy remaining', description: 'Physical charge is at or below the protected 20% reserve.', code: 'RESERVE', icon: '#i-alert' }
+    let reserve = 0.2, speed = 10, paused = false, S = null, rnd = mulberry(11), visible = false;
+
+    // Weather. Wind is given as the direction it blows from.
+    const windVec = (wx) => ({ x: -wx.spd * Math.sin(wx.dir * RAD), y: -wx.spd * Math.cos(wx.dir * RAD) });
+    function solve(track, wx) {
+      const t = { x: Math.sin(track * RAD), y: Math.cos(track * RAD) }, n = { x: t.y, y: -t.x }, w = windVec(wx);
+      const along = w.x * t.x + w.y * t.y, cross = w.x * n.x + w.y * n.y;
+      const fwd = Math.sqrt(Math.max(1, AC.va * AC.va - cross * cross));
+      return { gs: Math.max(1, fwd + along), hdg: (Math.atan2(fwd * t.x - cross * n.x, fwd * t.y - cross * n.y) / RAD + 360) % 360, along };
+    }
+    function weatherFactor(wx) {
+      const sigma = Math.pow(1 - 6.8756e-6 * wx.pa, 5.2559) / ((wx.oat + 273.15) / 288.15);
+      return Math.pow(sigma, -0.5) * (1 + 0.006 * Math.max(0, 20 - wx.oat));
+    }
+    const densityAlt = (wx) => wx.pa + 118.8 * (wx.oat - (15 - 0.0019812 * wx.pa));
+    const loitering = (m) => m === 'loiter' || m === 'hold';
+
+    function model(st) {
+      const k = weatherFactor(st.wx), E = st.soc * AC.cap, Eres = reserve * AC.cap;
+      // While loitering, price the return from the far side of the orbit so the countdown never runs backward.
+      const orb = loitering(st.mode) && st.center;
+      const dHome = orb ? dist(st.center, HOME) + st.orbitR : dist(st.pos, HOME);
+      const home = solve(bearing(orb ? st.center : st.pos, HOME), st.wx);
+      const tHome = dHome / home.gs, Ehome = AC.transitW * k * tHome / 3600;
+      const Pnow = (loitering(st.mode) ? AC.loiterW : AC.transitW) * k;
+      const Ea = Math.max(0, E - Eres), tMax = Ea * 3600 / (AC.transitW * k);
+      const brg = dist(st.pos, HOME) < 5 ? 70 : bearing(HOME, st.pos);
+      const limit = solve((brg + 180) % 360, st.wx).gs * tMax;
+      const margin = E - Eres - Ehome;
+      return { k, E, Eres, dHome, dNow: dist(st.pos, HOME), tHome, Ehome, Pnow, margin, tMax, brg, limit,
+        untilTurn: Math.max(0, margin) / Pnow * 60, left: Ea / Pnow * 60,
+        turnAt: reserve + Ehome / AC.cap, impact: k * AC.va / home.gs - 1 };
+    }
+
+    function checkTask(st, T, holdSec) {
+      const k = weatherFactor(st.wx);
+      const d1 = dist(st.pos, T), t1 = d1 / (d1 < 1 ? AC.va : solve(bearing(st.pos, T), st.wx).gs);
+      const d3 = dist(T, HOME), s3 = solve(bearing(T, HOME), st.wx), t3 = d3 / s3.gs;
+      const Etr = AC.transitW * k * (t1 + t3) / 3600, Pl = AC.loiterW * k;
+      const avail = (st.soc - reserve) * AC.cap;
+      const land = (st.soc * AC.cap - Etr - Pl * holdSec / 3600) / AC.cap;
+      const maxHold = (avail - Etr) * 3600 / Pl;
+      const verdict = land >= reserve ? 'go' : maxHold >= 30 ? 'short' : 'nogo';
+      return { T, d1, t1, d3, t3, holdSec, land, maxHold, verdict, along: s3.along, brg: bearing(st.pos, T) };
+    }
+
+    function initial() {
+      rnd = mulberry(11);
+      const b = bearing(HOME, AREA) * RAD;
+      return { t: 598, soc: 0.66, mode: 'transit', pos: { x: 1550 * Math.sin(b), y: 1550 * Math.cos(b) }, center: AREA, phi: 0,
+        hdg: 70, gs: 14, holdLeft: 0, task: null, plan: null, trail: [], wx: { dir: 250, spd: 4.2, oat: 12, pa: 600 },
+        wxNext: 40, wxAge: 0, msg: '', msgUntil: 0, warned: false, landedSoc: 0 };
+    }
+
+    // Static map, drawn once per resize on a canvas in world meters (x east, y north).
+    const W = { towns: [{ x: 700, y: 900, r: 1900 }, { x: -4600, y: -3700, r: 950 }, { x: 6800, y: 4600, r: 800 }, { x: -7600, y: 5200, r: 600 }], river: [], fields: [], blocks: [], roads: [], highways: [] };
+    (function buildWorld() {
+      const r = mulberry(20261128);
+      const tr = (t, a) => t.r * (0.8 + 0.2 * Math.sin(a * 3 + t.x) + 0.08 * Math.sin(a * 7 + t.y));
+      const inTown = (x, y, pad) => W.towns.some((t) => Math.hypot(x - t.x, y - t.y) < tr(t, Math.atan2(y - t.y, x - t.x)) + pad);
+      const len = Math.hypot(32000, 11500), px = 11500 / len, py = 32000 / len;
+      for (let i = 0; i <= 140; i++) {
+        const u = i / 140, off = 900 * Math.sin(u * 9.5 + 0.6) + 380 * Math.sin(u * 23 + 1.3);
+        W.river.push([-16000 + u * 32000 + off * px, 5200 - u * 11500 + off * py]);
+      }
+      const nearRiver = (x, y) => W.river.some(([rx, ry]) => Math.abs(rx - x) < 400 && Math.abs(ry - y) < 400);
+      const S0 = 1609, FILL = ['#121210', '#151411', '#100f0d', '#171511', '#13120e', '#191712'];
+      for (let i = -11; i <= 10; i++) for (let j = -8; j <= 7; j++) for (let q = 0; q < 4; q++) {
+        const x0 = i * S0 + (q % 2) * S0 / 2, y0 = j * S0 + (q >> 1) * S0 / 2, h = S0 / 2, s = r();
+        const parts = s < 0.35 ? [[x0, y0, h, h]] : s < 0.7 ? [[x0, y0, h / 2, h], [x0 + h / 2, y0, h / 2, h]] : [[x0, y0, h, h / 2], [x0, y0 + h / 2, h, h / 2]];
+        parts.forEach(([x, y, w, hh]) => { if (!inTown(x + w / 2, y + hh / 2, -80)) W.fields.push([x + 16, y + 16, w - 32, hh - 32, FILL[(r() * FILL.length) | 0]]); });
+      }
+      const BLK = ['#1c1a15', '#201d17', '#1a1813', '#23201a'];
+      W.towns.forEach((t) => {
+        for (let x = t.x - t.r * 1.2; x < t.x + t.r * 1.2; x += 170) for (let y = t.y - t.r * 1.2; y < t.y + t.r * 1.2; y += 170) {
+          if (!inTown(x + 60, y + 60, 0) || nearRiver(x + 60, y + 60)) continue;
+          const big = r() < 0.08;
+          W.blocks.push([x + 18, y + 18, big ? 290 : 120 + r() * 18, big ? 290 : 120 + r() * 18, BLK[(r() * BLK.length) | 0]]);
+        }
+      });
+      for (let i = -11; i <= 11; i++) { W.roads.push([[i * S0, -14000], [i * S0, 14000]]); W.roads.push([[-18000, i * S0], [18000, i * S0]]); }
+      W.highways.push([[-18000, -9800], [-3000, -1600], [1200, 1500], [5200, 5600], [18000, 11000]]);
+      W.highways.push([[-18000, 6900], [-6000, 5200], [2000, 3900], [9000, 1800], [18000, 1300]]);
+      W.highways.push([[3400, -14000], [3100, -4000], [2600, 400], [2900, 14000]]);
+    })();
+
+    const view = { w: 0, h: 0, s: 0.05, ox: 0, oy: 0, dpr: 1 };
+    const sx = (x) => view.ox + x * view.s, sy = (y) => view.oy - y * view.s;
+
+    function drawBase() {
+      const { w, h, dpr, s } = view, ctx = canvas.getContext('2d');
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#0b0b0a'; ctx.fillRect(0, 0, w, h);
+      ctx.save(); ctx.translate(view.ox, view.oy); ctx.scale(s, -s);
+      W.fields.forEach(([x, y, fw, fh, c]) => { ctx.fillStyle = c; ctx.fillRect(x, y, fw, fh); });
+      W.blocks.forEach(([x, y, bw, bh, c]) => { ctx.fillStyle = c; ctx.fillRect(x, y, bw, bh); });
+      const line = (pts, width, color) => { ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); };
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      W.roads.forEach((p) => line(p, 1 / s, '#1f1d18'));
+      line(W.river, 220, '#26221a'); line(W.river, 160, '#07090a');
+      W.highways.forEach((p) => line(p, 2 / s, '#2f2b22'));
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(215,175,91,.07)'; ctx.lineWidth = 1; ctx.fillStyle = 'rgba(215,175,91,.42)'; ctx.font = '9px ArcasMono, monospace';
+      const x0 = Math.floor(-view.ox / s / 1000), x1 = Math.ceil((w - view.ox) / s / 1000);
+      for (let i = x0; i <= x1; i++) { const X = Math.round(sx(i * 1000)) + 0.5; ctx.beginPath(); ctx.moveTo(X, 0); ctx.lineTo(X, h); ctx.stroke(); if (w > 600) ctx.fillText(String(55 + i).padStart(2, '0'), X + 4, h - 8); }
+      const y0 = Math.floor((view.oy - h) / s / 1000), y1 = Math.ceil(view.oy / s / 1000);
+      for (let j = y0; j <= y1; j++) { const Y = Math.round(sy(j * 1000)) + 0.5; ctx.beginPath(); ctx.moveTo(0, Y); ctx.lineTo(w, Y); ctx.stroke(); }
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
+      g.addColorStop(0, 'rgba(11,11,10,0)'); g.addColorStop(1, 'rgba(11,11,10,.65)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      byId('ops-scale-bar').style.width = Math.round(1000 * s) + 'px';
+    }
+
+    function layout() {
+      const r = mapWrap.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const wide = r.width > 900;
+      view.w = r.width; view.h = r.height; view.dpr = Math.min(2, window.devicePixelRatio || 1);
+      view.s = wide ? r.height / 12500 : Math.min(r.width / 7600, r.height / 8200);
+      view.ox = r.width * (wide ? (r.width < 1150 ? 0.33 : 0.42) : 0.34); view.oy = r.height * (wide ? 0.5 : 0.56);
+      svg.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
+      drawBase(); render(true);
+    }
+
+    // Simulation step in simulated seconds.
+    function say(text, secs) { S.msg = text; S.msgUntil = performance.now() + (secs || 5) * 1000; }
+    function flyTo(T, dt, arrive) {
+      const d = dist(S.pos, T), track = bearing(S.pos, T), sol = solve(track, S.wx);
+      S.hdg = sol.hdg; S.gs = sol.gs;
+      const step = sol.gs * dt;
+      if (step >= d - arrive) { const f = Math.max(0, d - arrive) / Math.max(d, 1e-6); S.pos.x += (T.x - S.pos.x) * f; S.pos.y += (T.y - S.pos.y) * f; return true; }
+      S.pos.x += Math.sin(track * RAD) * step; S.pos.y += Math.cos(track * RAD) * step;
+      return false;
+    }
+    function enterOrbit(center, r) { S.center = center; S.orbitR = r; S.phi = bearing(center, S.pos); }
+    function orbit(dt) {
+      const track = (S.phi + 90) % 360, sol = solve(track, S.wx);
+      S.hdg = sol.hdg; S.gs = sol.gs;
+      S.phi = (S.phi + sol.gs * dt / S.orbitR / RAD) % 360;
+      S.pos = { x: S.center.x + S.orbitR * Math.sin(S.phi * RAD), y: S.center.y + S.orbitR * Math.cos(S.phi * RAD) };
+    }
+    function startReturn(text) { S.mode = 'return'; S.task = null; if (text) say(text, 6); }
+
+    function step(dt) {
+      if (S.mode === 'landed' || S.mode === 'lost') return;
+      S.t += dt;
+      S.wxNext -= dt; S.wxAge += dt;
+      if (S.wxNext <= 0) {
+        const before = model(S).untilTurn;
+        S.wx.dir = clamp(S.wx.dir + (rnd() * 2 - 1) * 14, 228, 284);
+        S.wx.spd = clamp(S.wx.spd + (rnd() * 2 - 1) * 0.9, 2.6, 7.4);
+        S.wx.oat = clamp(S.wx.oat + (rnd() * 2 - 1) * 0.5, 8, 16);
+        S.wxNext = 50 + rnd() * 30; S.wxAge = 0;
+        const delta = model(S).untilTurn - before;
+        if (Math.abs(delta) >= 0.1 && S.mode !== 'return') say('Wind ' + f1(S.wx.spd) + ' m/s from ' + deg3(S.wx.dir) + '°. Turn-back ' + f1(Math.abs(delta)) + ' min ' + (delta >= 0 ? 'later.' : 'earlier.'), 4);
+      }
+      if (S.mode === 'transit') { if (flyTo(AREA, dt, AC.orbit)) { enterOrbit(AREA, AC.orbit); S.mode = 'loiter'; } }
+      else if (S.mode === 'task') { if (flyTo(S.task.T, dt, 200)) { enterOrbit(S.task.T, 200); S.mode = 'hold'; S.holdLeft = S.task.holdSec; } }
+      else if (S.mode === 'loiter') orbit(dt);
+      else if (S.mode === 'hold') { orbit(dt); S.holdLeft -= dt; if (S.holdLeft <= 0) startReturn('Task complete. Returning home.'); }
+      else if (S.mode === 'return') { if (flyTo(HOME, dt, 0)) { S.mode = 'landed'; S.landedSoc = S.soc; say('Landed with ' + pct(S.soc) + '% charge. Restart to fly again.', 600); } }
+      const k = weatherFactor(S.wx);
+      S.soc -= (loitering(S.mode) ? AC.loiterW : AC.transitW) * k * dt / 3600 / AC.cap;
+      if (S.mode !== 'return' && S.mode !== 'landed') {
+        const m = model(S);
+        if (m.margin <= 0) startReturn('Turn-back point reached. Polaris prompted the return.');
+        else if (m.untilTurn < 2 && !S.warned) { S.warned = true; say('Turn back in under 2 minutes.', 5); }
+      }
+      if (S.soc <= 0) { S.soc = 0; S.mode = 'lost'; say('Battery depleted before reaching home.', 600); }
+      S.trailClock = (S.trailClock || 0) + dt;
+      if (S.trailClock > 6) { S.trailClock = 0; S.trail.push([S.pos.x, S.pos.y]); if (S.trail.length > 60) S.trail.shift(); }
+    }
+
+    // Rendering.
+    const el = (id) => byId(id);
+    const set = (id, text) => { const n = el(id); if (n.textContent !== text) n.textContent = text; };
+    const statusText = () => {
+      if (S.msg && performance.now() < S.msgUntil) return S.msg;
+      return { transit: 'Transit to task area', loiter: S.center === AREA ? 'Loitering over task area' : 'Loitering at current position', task: 'Flying new task',
+        hold: 'Holding over task, ' + f1(Math.max(0, S.holdLeft) / 60) + ' min left', return: 'Returning home', landed: 'Landed with ' + pct(S.landedSoc) + '% charge', lost: 'Battery depleted short of home' }[S.mode];
     };
-    const notice = notices[display.status];
-    byId('flight-status').textContent = notice.status;
-    byId('alert-title').textContent = notice.title;
-    byId('alert-description').textContent = notice.description;
-    byId('alert-code').textContent = notice.code;
-    byId('alert-icon').querySelector('use').setAttribute('href', notice.icon);
-  }
+    let lastText = 0;
+    function render(force) {
+      const m = model(S);
+      const now = performance.now();
+      // Map overlay.
+      const pts = [];
+      for (let a = 0; a < 360; a += 4) { const r = solve((a + 180) % 360, S.wx).gs * m.tMax; pts.push(sx(r * Math.sin(a * RAD)).toFixed(1) + ',' + sy(r * Math.cos(a * RAD)).toFixed(1)); }
+      el('ops-bound').setAttribute('d', 'M' + pts.join('L') + 'Z');
+      const ax = sx(S.pos.x), ay = sy(S.pos.y), hx = sx(0), hy = sy(0);
+      const lx = sx(m.limit * Math.sin(m.brg * RAD)), ly = sy(m.limit * Math.cos(m.brg * RAD));
+      const reach = el('ops-reach');
+      reach.setAttribute('x1', ax); reach.setAttribute('y1', ay); reach.setAttribute('x2', lx); reach.setAttribute('y2', ly);
+      const noLimit = S.mode === 'landed' || S.mode === 'lost' || S.mode === 'return';
+      reach.style.display = noLimit ? 'none' : '';
+      const hl = el('ops-homeline'); hl.setAttribute('x1', ax); hl.setAttribute('y1', ay); hl.setAttribute('x2', hx); hl.setAttribute('y2', hy);
+      el('ops-home').setAttribute('transform', 'translate(' + hx + ' ' + hy + ')');
+      el('ops-ac').setAttribute('transform', 'translate(' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ') rotate(' + S.hdg.toFixed(1) + ')');
+      const acl = el('ops-ac-label'); acl.setAttribute('x', ax + 16); acl.setAttribute('y', ay + 24);
+      el('ops-trail').setAttribute('points', S.trail.concat([[S.pos.x, S.pos.y]]).map(([x, y]) => sx(x).toFixed(1) + ',' + sy(y).toFixed(1)).join(' '));
+      const area = el('ops-area'), showArea = S.mode === 'transit' || (S.mode === 'loiter' && S.center === AREA);
+      area.style.display = el('ops-area-label').style.display = showArea ? '' : 'none';
+      area.setAttribute('cx', sx(AREA.x)); area.setAttribute('cy', sy(AREA.y)); area.setAttribute('r', AC.orbit * view.s);
+      el('ops-area-label').setAttribute('x', sx(AREA.x) + AC.orbit * view.s + 8); el('ops-area-label').setAttribute('y', sy(AREA.y) + 4);
+      const chip = el('ops-limit');
+      chip.style.display = noLimit ? 'none' : '';
+      // Task overlay (proposed or accepted).
+      const tg = el('ops-taskg'), plan = S.plan || (S.task && (S.mode === 'task' || S.mode === 'hold') ? S.task : null);
+      if (plan) {
+        const c = S.plan ? checkTask(S, plan.T, plan.holdSec || AC.hold) : null;
+        tg.style.display = '';
+        tg.style.setProperty('--task', c && c.verdict === 'nogo' ? '#ef946c' : '#d7af5b');
+        const tx = sx(plan.T.x), ty = sy(plan.T.y);
+        el('ops-task-mark').setAttribute('transform', 'translate(' + tx + ' ' + ty + ')');
+        el('ops-task-path').setAttribute('d', 'M' + ax + ' ' + ay + 'L' + tx + ' ' + ty + 'L' + hx + ' ' + hy);
+        const lab = el('ops-task-label'); lab.setAttribute('x', tx + 16); lab.setAttribute('y', ty - 12);
+        if (c) updateTask(c);
+      } else tg.style.display = 'none';
+      // Text and cards, about ten times per second.
+      if (!force && now - lastText < 100) return;
+      lastText = now;
+      const limitTxt = 'LIMIT ' + (m.limit / 1000).toFixed(1) + ' km';
+      if (el('ops-limit-text').textContent !== limitTxt) { el('ops-limit-text').textContent = limitTxt; }
+      const tw = el('ops-limit-text').getComputedTextLength ? el('ops-limit-text').getComputedTextLength() : 90;
+      el('ops-limit-bg').setAttribute('width', tw + 14); el('ops-limit-text').setAttribute('x', 7);
+      const ux = Math.sin(m.brg * RAD), uy = -Math.cos(m.brg * RAD), off = 22 + (tw + 14) / 2 * Math.abs(ux) + 10 * Math.abs(uy);
+      const cxp = clamp(lx + ux * off - (tw + 14) / 2, 8, view.w - tw - 22), cyp = clamp(ly + uy * off - 10, 8, view.h - 28);
+      chip.setAttribute('transform', 'translate(' + cxp.toFixed(1) + ' ' + cyp.toFixed(1) + ')');
+      const mm = Math.floor(S.t / 60), ss = Math.floor(S.t % 60);
+      set('ops-clock', String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0'));
+      set('ops-status', statusText());
+      const energy = el('ops-energy'), ret = S.mode === 'return', landed = S.mode === 'landed' || S.mode === 'lost';
+      const warn = !ret && !landed && m.untilTurn < 2;
+      energy.classList.toggle('is-warn', warn || S.mode === 'lost'); energy.classList.toggle('is-return', ret); energy.classList.toggle('is-landed', landed);
+      if (landed) { set('ops-big-label', S.mode === 'lost' ? 'Energy remaining' : 'Landed with'); set('ops-big', String(pct(S.soc))); set('ops-big-unit', '%'); set('ops-badge', S.mode === 'lost' ? 'Lost' : 'Landed'); }
+      else if (ret) { set('ops-big-label', 'Home in'); set('ops-big', f1(m.tHome / 60)); set('ops-big-unit', 'min'); set('ops-badge', 'Returning'); }
+      else { set('ops-big-label', 'Until turn-back'); set('ops-big', f1(m.untilTurn)); set('ops-big-unit', 'min'); set('ops-badge', warn ? 'Turn back soon' : 'OK'); }
+      const socP = clamp(S.soc * 100, 0, 100);
+      el('ops-meter-fill').style.width = socP + '%';
+      el('ops-meter-res').style.width = reserve * 100 + '%';
+      el('ops-meter-turn').style.left = clamp(m.turnAt * 100, 0, 100) + '%';
+      el('ops-meter-turn').style.display = landed ? 'none' : '';
+      const meter = el('ops-meter'); meter.setAttribute('aria-valuenow', String(Math.round(socP))); meter.setAttribute('aria-valuetext', Math.round(socP) + '% charge, reserve ' + pct(reserve) + '%');
+      set('ops-res', String(pct(reserve))); set('ops-soc', String(Math.round(socP))); set('ops-turn', String(Math.round(m.turnAt * 100)));
+      set('ops-left', f1(m.left)); set('ops-home-t', f1(m.tHome / 60)); set('ops-range', (m.limit / 1000).toFixed(1));
+      const v = 4 * (3.45 + 0.75 * Math.pow(clamp(S.soc, 0, 1), 0.9)), P = landed ? 0 : m.Pnow;
+      set('ops-power', Math.round(P) + ' W · ' + v.toFixed(1) + ' V · ' + (P / v).toFixed(1) + ' A');
+      set('ops-gridref', '16T EK ' + String(5553 + Math.round(S.pos.x)).padStart(5, '0') + ' ' + String(73585 + Math.round(S.pos.y)).padStart(5, '0'));
+      set('ops-alt', landed ? '0 m' : (120 + Math.round(Math.sin(S.t / 9) * 2)) + ' m');
+      set('ops-gs', landed ? '0.0 m/s' : f1(S.gs) + ' m/s'); set('ops-hdg', deg3(S.hdg) + '°'); set('ops-dist', km(m.dNow));
+      set('ops-wind', f1(S.wx.spd) + ' m/s from ' + deg3(S.wx.dir) + '°'); set('ops-air', Math.round(S.wx.oat) + ' °C');
+      set('ops-da', Math.round(densityAlt(S.wx) / 10) * 10 + ' ft');
+      set('ops-impact', (m.impact >= 0 ? '+' : '') + Math.round(m.impact * 100) + '%');
+      set('ops-wx-age', S.wxAge < 8 ? 'Updated just now' : 'Automatic, ' + Math.round(S.wxAge) + ' s ago');
+      el('ops-wx-age').closest('.ops-tele').classList.toggle('is-fresh', S.wxAge < 8);
+      set('ops-cells', (0.015 + (1 - S.soc) * 0.03).toFixed(2) + ' V'); set('ops-ptemp', Math.round(S.wx.oat + 12 + (1 - S.soc) * 8) + ' °C');
+      set('ops-px4', f1(S.soc * AC.cap / AC.nominalW * 60) + ' min'); set('ops-pol', f1(m.left) + ' min');
+      const flying = !landed;
+      root.querySelector('[data-act=task]').disabled = !flying || ret;
+      root.querySelector('[data-act=loiter]').disabled = !flying;
+      root.querySelector('[data-act=return]').disabled = !flying || ret;
+      root.querySelector('[data-act=return]').classList.toggle('is-alert', warn);
+      root.querySelector('[data-act=restart]').classList.toggle('is-alert', landed);
+    }
 
-  function selectScenario(key) {
-    if (!conditions[key]) return;
-    scenario = key;
-    slider.value = conditions[key].initialCharge;
-    scenarioButtons.forEach((button) => {
-      const selected = button.dataset.scenario === key;
-      button.classList.toggle('active', selected);
-      button.setAttribute('aria-pressed', String(selected));
+    function updateTask(c) {
+      const box = el('ops-verdict');
+      box.classList.toggle('is-short', c.verdict === 'short'); box.classList.toggle('is-nogo', c.verdict === 'nogo');
+      const R = pct(reserve);
+      if (c.verdict === 'go') { set('ops-verdict-word', 'GO'); set('ops-verdict-text', 'Lands with ' + pct(c.land) + '%, above the ' + R + '% reserve.'); }
+      else if (c.verdict === 'short') { set('ops-verdict-word', 'GO, SHORTER HOLD'); set('ops-verdict-text', 'Hold up to ' + f1(Math.floor(c.maxHold / 6) / 10) + ' min to land at the ' + R + '% reserve.'); }
+      else { set('ops-verdict-word', 'NO-GO'); set('ops-verdict-text', c.land <= 0 ? 'The battery runs out before the aircraft reaches home.' : 'Would land with ' + pct(c.land) + '%, below the ' + R + '% reserve.'); }
+      const wind = c.along < -1.5 ? 'headwind' : c.along > 1.5 ? 'tailwind' : 'crosswind';
+      set('ops-leg1', km(c.d1) + ', ' + deg3(c.brg) + '° · ' + f1(c.t1 / 60) + ' min');
+      set('ops-leg2', f1((c.verdict === 'short' ? Math.floor(c.maxHold / 6) * 6 : c.holdSec) / 60) + ' min');
+      set('ops-leg3', km(c.d3) + ' · ' + f1(c.t3 / 60) + ' min · ' + wind);
+      set('ops-land', c.land <= 0 ? 'Runs out' : pct(c.land) + '%');
+      const acc = el('ops-accept');
+      acc.textContent = c.verdict === 'nogo' ? 'Send anyway' : 'Accept task';
+      acc.classList.toggle('is-warn', c.verdict === 'nogo');
+    }
+
+    // Panels.
+    const panels = { task: el('ops-task'), pack: el('ops-pack'), reserve: el('ops-reserve') };
+    function openPanel(name) {
+      Object.entries(panels).forEach(([k, p]) => { p.hidden = k !== name; });
+      root.querySelectorAll('[aria-controls=ops-pack]').forEach((b) => b.setAttribute('aria-expanded', String(name === 'pack')));
+      root.querySelector('[data-act=reserve]').setAttribute('aria-expanded', String(name === 'reserve'));
+      root.querySelector('[data-act=task]').classList.toggle('is-active', name === 'task');
+      if (name !== 'task') S.plan = null;
+      render(true);
+    }
+    function propose(T) {
+      if (S.mode === 'landed' || S.mode === 'lost' || S.mode === 'return') return;
+      S.plan = { T, holdSec: AC.hold };
+      openPanel('task');
+      S.plan = { T, holdSec: AC.hold };
+      el('ops-hint').classList.add('is-hidden');
+      render(true);
+      if (window.innerWidth <= 980) panels.task.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+    function acceptTask() {
+      if (!S.plan) return;
+      const c = checkTask(S, S.plan.T, AC.hold);
+      const hold = c.verdict === 'short' ? Math.floor(c.maxHold / 6) * 6 : AC.hold;
+      S.task = { T: S.plan.T, holdSec: hold };
+      S.mode = 'task'; S.plan = null; S.warned = false;
+      say(c.verdict === 'nogo' ? 'Task sent against the NO-GO. Polaris will prompt the return.' : 'Task accepted. Flying to the new task.', 5);
+      openPanel(null);
+    }
+
+    root.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => openPanel(null)));
+    el('ops-dismiss').addEventListener('click', () => openPanel(null));
+    el('ops-accept').addEventListener('click', acceptTask);
+    root.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+      const act = b.dataset.act;
+      if (act === 'task') {
+        if (!panels.task.hidden) { openPanel(null); return; }
+        const b0 = (S.hdg - 40 + 360) % 360;
+        propose({ x: S.pos.x + 1400 * Math.sin(b0 * RAD), y: S.pos.y + 1400 * Math.cos(b0 * RAD) });
+      } else if (act === 'loiter') {
+        const phi = (S.hdg - 90 + 360) % 360, r = 250;
+        enterOrbit({ x: S.pos.x - r * Math.sin(phi * RAD), y: S.pos.y - r * Math.cos(phi * RAD) }, r);
+        S.mode = 'loiter'; S.task = null; say('Loitering at current position.', 4);
+      } else if (act === 'return') { startReturn('Return ordered by the operator.'); openPanel(null); }
+      else if (act === 'restart') { S = initial(); openPanel(null); }
+      else if (act === 'reserve') openPanel(panels.reserve.hidden ? 'reserve' : null);
+      else if (act === 'pack') openPanel(panels.pack.hidden ? 'pack' : null);
+      render(true);
+    }));
+    el('ops-res-range').addEventListener('input', (e) => { reserve = Number(e.target.value) / 100; set('ops-res-out', e.target.value); S.warned = false; render(true); });
+    el('ops-pause').addEventListener('click', (e) => { paused = !paused; e.currentTarget.setAttribute('aria-pressed', String(paused)); e.currentTarget.textContent = paused ? 'Resume' : 'Pause'; });
+    el('ops-speed').addEventListener('change', (e) => { speed = Number(e.target.value) || 1; });
+    svg.addEventListener('click', (e) => {
+      const r = svg.getBoundingClientRect();
+      propose({ x: (e.clientX - r.left - view.ox) / view.s, y: (view.oy - (e.clientY - r.top)) / view.s });
     });
-    renderDisplay();
-  }
+    document.querySelectorAll('[data-reserve-demo]').forEach((link) => link.addEventListener('click', () => {
+      S = initial();
+      S.pos = { x: AREA.x + AC.orbit, y: AREA.y }; enterOrbit(AREA, AC.orbit); S.mode = 'loiter'; S.t = 1186;
+      const m = model(S);
+      S.soc = reserve + (m.Ehome + m.Pnow * 50 / 3600) / AC.cap;
+      speed = 4; el('ops-speed').value = '4'; paused = false; el('ops-pause').setAttribute('aria-pressed', 'false'); el('ops-pause').textContent = 'Pause';
+      openPanel(null);
+    }));
 
-  scenarioButtons.forEach((button) => button.addEventListener('click', () => selectScenario(button.dataset.scenario)));
-  slider.addEventListener('input', renderDisplay);
-  document.querySelectorAll('[data-reserve-demo]').forEach((link) => link.addEventListener('click', () => selectScenario('low')));
-  renderDisplay();
+    S = initial();
+    let last = 0, raf = 0;
+    function frame(now) {
+      raf = 0;
+      const dt = last ? Math.min(0.25, (now - last) / 1000) : 0;
+      last = now;
+      if (!paused && dt) {
+        let sim = dt * speed;
+        while (sim > 0) { const h = Math.min(sim, 1); step(h); sim -= h; }
+      }
+      render(false);
+      if (visible && !document.hidden) raf = requestAnimationFrame(frame);
+    }
+    const kick = () => { if (!raf && visible && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
+    if ('IntersectionObserver' in window) new IntersectionObserver((en) => { visible = en[0].isIntersecting; kick(); }, { rootMargin: '120px' }).observe(root);
+    else { visible = true; }
+    document.addEventListener('visibilitychange', kick);
+    if ('ResizeObserver' in window) new ResizeObserver(() => layout()).observe(mapWrap);
+    else window.addEventListener('resize', layout);
+    layout(); kick();
+  })();
 
   const inputContent = {
     battery: { number: '01', kicker: 'Start with the pack.', description: 'Voltage, current, cell readings, and temperature come straight from the battery pack. They show the energy on board right now and set the baseline for every estimate.', path: 'M100 65 240 130' },
