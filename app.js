@@ -393,6 +393,23 @@
     layout(); kick();
   })();
 
+  // Reserve section slider. The operator view above uses the same setting.
+  (() => {
+    const range = byId('reserve-range'), out = byId('reserve-value'), opsRange = byId('ops-res-range');
+    if (!range || !out) return;
+    const show = (v) => {
+      out.textContent = v;
+      range.setAttribute('aria-valuetext', v + ' percent reserve');
+      range.style.setProperty('--fill', ((v - range.min) / (range.max - range.min)) * 100 + '%');
+    };
+    range.addEventListener('input', () => {
+      show(range.value);
+      if (opsRange && opsRange.value !== range.value) { opsRange.value = range.value; opsRange.dispatchEvent(new Event('input')); }
+    });
+    if (opsRange) opsRange.addEventListener('input', () => { if (range.value !== opsRange.value) { range.value = opsRange.value; show(range.value); } });
+    show(range.value);
+  })();
+
   const inputContent = {
     battery: { number: '01', kicker: 'Start with the pack.', description: 'Voltage, current, cell readings, and temperature come straight from the battery pack. They show the energy on board right now and set the baseline for every estimate.', path: 'M100 65 240 130' },
     controller: { number: '02', kicker: 'Read how the aircraft is flying.', description: 'Airspeed, attitude, and GPS from the flight controller show how hard the aircraft is working. Polaris uses the telemetry already on board, with no added sensors.', path: 'M460 56 354 122' },
