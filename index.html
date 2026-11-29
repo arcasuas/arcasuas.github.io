@@ -9,7 +9,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/arcas-sans.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="assets/hero-flight.webp" as="image" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=20261128e">
+  <link rel="stylesheet" href="styles.css?v=20261128f">
   <script src="app.js?v=20261128d" defer></script>
 </head>
 <body>
@@ -66,7 +66,7 @@
     <section class="technology section-light section-pad" id="technology" aria-labelledby="technology-title">
       <div class="wrap">
         <div class="section-topline"><p class="eyebrow">01 / The intelligence layer</p><span class="section-code">ARCAS POLARIS</span></div>
-        <div class="section-intro intro-split" style="align-items:start"><h2 id="technology-title">Polaris</h2><div><p>Polaris is our mission planner for UAS operators. It fuses live battery data with flight context. Instead of a charge percentage, operators get the two numbers that drive decisions, kilometers of range and minutes of flight time remaining, updated as conditions change.</p><p>Polaris is system agnostic. It is not tied to one airframe, battery, or operating system. Operators at a fixed ground station can run it on Windows or Linux, and dismounted operators in the field can run it on any Android device. In every case it is built to work inside QGroundControl, so operators keep the ground station they already know.</p></div></div>
+        <div class="section-intro" style="align-items:start"><h2 id="technology-title">Polaris</h2><p>Polaris is our mission planner for UAS operators. It fuses live battery data with flight context. Instead of a charge percentage, operators get the two numbers that drive decisions, kilometers of range and minutes of flight time remaining, updated as conditions change.</p></div>
         <div class="technology-grid">
           <div class="input-tabs" role="tablist" aria-label="Polaris context inputs" aria-orientation="vertical">
             <button class="input-tab active" role="tab" aria-selected="true" aria-controls="context-panel" id="input-battery" data-input="battery"><span class="input-number">01</span><svg aria-hidden="true" class="icon"><use href="#i-battery"/></svg><span>Battery Properties</span><svg class="icon input-arrow"><use href="#i-diagonal"/></svg></button>
@@ -172,6 +172,7 @@
           </div>
         </div>
         <p class="demo-disclaimer" id="demo-disclaimer">Simulated sortie. The map, weather, pack, and energy values are synthetic. They are not validated predictions or live telemetry.</p>
+        <p class="demo-agnostic">Polaris is system agnostic. It is not tied to one airframe, battery, or operating system. Operators at a fixed ground station can run it on Windows or Linux, and dismounted operators in the field can run it on any Android device. In every case it is built to work inside QGroundControl, so operators keep the ground station they already know.</p>
       </div>
     </section>
 
