@@ -9,8 +9,8 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/arcas-sans.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="assets/hero-flight.webp" as="image" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=20261128h">
-  <script src="app.js?v=20261128d" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261203a">
+  <script src="app.js?v=20261203a" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -95,7 +95,7 @@
             <div class="ops-mapwrap" id="ops-mapwrap">
               <canvas class="ops-base" id="ops-base" aria-hidden="true"></canvas>
               <svg class="ops-map" id="ops-map" role="img" aria-label="Simulated map of Hunter 1, its launch point, the task area, and the get-home boundary. Select a point on the map to check a new task.">
-                <path class="ops-bound" id="ops-bound"/>
+                <circle class="ops-bound" id="ops-bound" pathLength="360"/>
                 <line class="ops-reach" id="ops-reach"/>
                 <circle class="ops-area" id="ops-area" r="10"/>
                 <text class="ops-area-label" id="ops-area-label">TASK AREA</text>

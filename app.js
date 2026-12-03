@@ -51,7 +51,9 @@
       const Pnow = (loitering(st.mode) ? AC.loiterW : AC.transitW) * k;
       const Ea = Math.max(0, E - Eres), tMax = Ea * 3600 / (AC.transitW * k);
       const brg = dist(st.pos, HOME) < 5 ? 70 : bearing(HOME, st.pos);
-      const limit = solve((brg + 180) % 360, st.wx).gs * tMax;
+      let gsMin = Infinity;
+      for (let a = 0; a < 360; a += 5) gsMin = Math.min(gsMin, solve(a, st.wx).gs);
+      const limit = gsMin * tMax;
       const margin = E - Eres - Ehome;
       return { k, E, Eres, dHome, dNow: dist(st.pos, HOME), tHome, Ehome, Pnow, margin, tMax, brg, limit,
         untilTurn: Math.max(0, margin) / Pnow * 60, left: Ea / Pnow * 60,
@@ -144,7 +146,8 @@
       const wide = r.width > 900;
       view.w = r.width; view.h = r.height; view.dpr = Math.min(2, window.devicePixelRatio || 1);
       view.s = wide ? r.height / 12500 : Math.min(r.width / 7600, r.height / 8200);
-      view.ox = r.width * (wide ? (r.width < 1150 ? 0.33 : 0.42) : 0.34); view.oy = r.height * (wide ? 0.5 : 0.56);
+      // Launch point at the center of the map, so the get-home ring is centered in view.
+      view.ox = r.width / 2; view.oy = r.height / 2;
       svg.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
       drawBase(); render(true);
     }
@@ -206,16 +209,18 @@
       return { transit: 'Transit to task area', loiter: S.center === AREA ? 'Loitering over task area' : 'Loitering at current position', task: 'Flying new task',
         hold: 'Holding over task, ' + f1(Math.max(0, S.holdLeft) / 60) + ' min left', return: 'Returning home', landed: 'Landed with ' + pct(S.landedSoc) + '% charge', lost: 'Battery depleted short of home' }[S.mode];
     };
-    let lastText = 0;
+    let lastText = 0, ringR = 0, ringT = 0, limitW = 90;
     function render(force) {
       const m = model(S);
       const now = performance.now();
       // Map overlay.
-      const pts = [];
-      for (let a = 0; a < 360; a += 4) { const r = solve((a + 180) % 360, S.wx).gs * m.tMax; pts.push(sx(r * Math.sin(a * RAD)).toFixed(1) + ',' + sy(r * Math.cos(a * RAD)).toFixed(1)); }
-      el('ops-bound').setAttribute('d', 'M' + pts.join('L') + 'Z');
-      const ax = sx(S.pos.x), ay = sy(S.pos.y), hx = sx(0), hy = sy(0);
-      const lx = sx(m.limit * Math.sin(m.brg * RAD)), ly = sy(m.limit * Math.cos(m.brg * RAD));
+      // Get-home ring: a circle centered on the launch point. Its size eases toward the target so wind updates don't make it jump.
+      const fdt = ringT ? Math.min(0.25, (now - ringT) / 1000) : 0; ringT = now;
+      if (force || !(ringR > 0)) ringR = m.limit; else ringR += (m.limit - ringR) * (1 - Math.exp(-fdt * 3));
+      const ax = sx(S.pos.x), ay = sy(S.pos.y), hx = sx(0), hy = sy(0), rpx = ringR * view.s;
+      const bound = el('ops-bound');
+      bound.setAttribute('cx', hx.toFixed(2)); bound.setAttribute('cy', hy.toFixed(2)); bound.setAttribute('r', Math.max(0, rpx).toFixed(2));
+      const lx = sx(ringR * Math.sin(m.brg * RAD)), ly = sy(ringR * Math.cos(m.brg * RAD));
       const reach = el('ops-reach');
       reach.setAttribute('x1', ax); reach.setAttribute('y1', ay); reach.setAttribute('x2', lx); reach.setAttribute('y2', ly);
       const noLimit = S.mode === 'landed' || S.mode === 'lost' || S.mode === 'return';
@@ -231,6 +236,10 @@
       el('ops-area-label').setAttribute('x', sx(AREA.x) + AC.orbit * view.s + 8); el('ops-area-label').setAttribute('y', sy(AREA.y) + 4);
       const chip = el('ops-limit');
       chip.style.display = noLimit ? 'none' : '';
+      // Pin the LIMIT chip to the ring at a fixed bearing (045) so it rides the ring instead of chasing the aircraft.
+      const cw = limitW + 14, ca = 45 * RAD;
+      const cxp = clamp(hx + Math.sin(ca) * rpx + 10, 8, view.w - cw - 8), cyp = clamp(hy - Math.cos(ca) * rpx - 30, 8, view.h - 28);
+      chip.setAttribute('transform', 'translate(' + cxp.toFixed(1) + ' ' + cyp.toFixed(1) + ')');
       // Task overlay (proposed or accepted).
       const tg = el('ops-taskg'), plan = S.plan || (S.task && (S.mode === 'task' || S.mode === 'hold') ? S.task : null);
       if (plan) {
@@ -249,10 +258,8 @@
       const limitTxt = 'LIMIT ' + (m.limit / 1000).toFixed(1) + ' km';
       if (el('ops-limit-text').textContent !== limitTxt) { el('ops-limit-text').textContent = limitTxt; }
       const tw = el('ops-limit-text').getComputedTextLength ? el('ops-limit-text').getComputedTextLength() : 90;
-      el('ops-limit-bg').setAttribute('width', tw + 14); el('ops-limit-text').setAttribute('x', 7);
-      const ux = Math.sin(m.brg * RAD), uy = -Math.cos(m.brg * RAD), off = 22 + (tw + 14) / 2 * Math.abs(ux) + 10 * Math.abs(uy);
-      const cxp = clamp(lx + ux * off - (tw + 14) / 2, 8, view.w - tw - 22), cyp = clamp(ly + uy * off - 10, 8, view.h - 28);
-      chip.setAttribute('transform', 'translate(' + cxp.toFixed(1) + ' ' + cyp.toFixed(1) + ')');
+      if (tw > 0) limitW = tw;
+      el('ops-limit-bg').setAttribute('width', limitW + 14); el('ops-limit-text').setAttribute('x', 7);
       const mm = Math.floor(S.t / 60), ss = Math.floor(S.t % 60);
       set('ops-clock', String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0'));
       set('ops-status', statusText());
