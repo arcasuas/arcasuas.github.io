@@ -15,3 +15,4 @@ dialog{background:var(--paper);color:var(--ink);padding:30px 34px;width:calc(100
 .demo-foot{margin:48px 0 0}@media(max-width:760px){.demo-foot{margin:32px 0 0}.demo-foot>span{display:none}}
 .contact-actions{display:grid;grid-template-columns:max-content;gap:12px;margin-top:28px}.contact-actions .button{margin-top:0}.contact-actions .button-outline{color:#f5efe8}.footer-linkedin{display:inline-flex;align-items:center;gap:8px;color:#c2b9a6;text-transform:uppercase;letter-spacing:.4px;transition:color .2s}.footer-linkedin:hover{color:var(--gold)}.footer-linkedin .icon{width:12px;height:12px}@media(max-width:760px){.contact-actions{grid-template-columns:1fr;margin-top:25px}}
 .founder-initials>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.founder-initials{width:88px;height:88px;flex:none}
