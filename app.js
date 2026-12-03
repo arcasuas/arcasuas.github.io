@@ -145,7 +145,7 @@
       if (!r.width || !r.height) return;
       const wide = r.width > 900;
       view.w = r.width; view.h = r.height; view.dpr = Math.min(2, window.devicePixelRatio || 1);
-      view.s = wide ? r.height / 12500 : Math.min(r.width / 7600, r.height / 8200);
+      view.s = wide ? r.height / 12500 : Math.min(r.width, r.height) / 15500;
       // Launch point at the center of the map, so the get-home ring is centered in view.
       view.ox = r.width / 2; view.oy = r.height / 2;
       svg.setAttribute('viewBox', '0 0 ' + r.width + ' ' + r.height);
